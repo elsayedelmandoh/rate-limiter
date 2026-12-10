@@ -14,6 +14,7 @@
 - [Project layout](#project-layout)
 - [Setup](#setup)
 - [Results](#results)
+- [Benchmark](#benchmark)
 - [Docs](#docs)
 - [Contributing](#contributing)
 - [Author](#author)
@@ -85,6 +86,8 @@ test_rate_limiter.py  public unit tests, unmodified
 test_client.py        end-to-end smoke test against the server, unmodified
 requirements.txt      aiohttp, httpx
 docs/                 design notes and API reference
+docs/benchmark/       benchmark harness, empty-function control, raw results
+docs/benchmark.png    throughput and p95 latency against thread count
 ```
 
 ## Setup
