@@ -121,7 +121,7 @@ python test_client.py
 
 ## Benchmark
 
-A concurrency benchmark of the limiter, run against `main` at commit `5616062`. Chart: [`docs/benchmark.png`](docs/benchmark.png). Harness and raw results: [`docs/benchmark/`](docs/benchmark/).
+A concurrency benchmark of the limiter, run against `main` at commit `5616062`. Chart: ![Concurrency benchmark](docs/benchmark.png). Harness and raw results: [`docs/benchmark/`](docs/benchmark/).
 
 **What was measured.** One shared `RateLimiter(strategy="policy_b")` instance, with every thread calling `check()` in a tight loop on the same `client_id` and `endpoint`. Thread counts: 1, 2, 4, 8, 16, 32, 64. Each point is the median of 5 runs of 2 seconds, after a warm-up pass. Policy B runs with `capacity=1e6` and `refill_rate=1e6` tokens per second, high enough that it never throttles, so every request in these runs is accepted and the numbers measure the cost of the limiter itself rather than the policy refusing requests. Rejections are counted per point and reported in the table.
 
