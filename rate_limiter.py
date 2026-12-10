@@ -1,4 +1,3 @@
-import math
 import time
 import threading
 from typing import Dict, Tuple, TypedDict
@@ -75,7 +74,7 @@ class RateLimiter:
         For each (client_id, endpoint), allow at most `limit` requests during
         the most recent `window_ms` milliseconds.
         """
-        now = int(time.time() * 1000)
+        now = int(time.monotonic() * 1000)
         key = (client_id, endpoint)
         window = self._state.get(key)
         if window is None:
@@ -112,7 +111,7 @@ class RateLimiter:
         size `capacity`. The budget increases over time at `refill_rate` units
         per second, up to `capacity`. Each accepted request consumes 1 unit.
         """
-        now = int(time.time() * 1000)
+        now = int(time.monotonic() * 1000)
         key = (client_id, endpoint)
         bucket = self._state.get(key)
         if bucket is None:
@@ -135,7 +134,7 @@ class RateLimiter:
         if allowed:
             reset_after_ms = 0
         elif refill_rate > 0:
-            reset_after_ms = int(math.ceil((1.0 - tokens) / refill_rate * 1000.0))
+            reset_after_ms = int((1.0 - tokens) / refill_rate * 1000.0)
         else:
             reset_after_ms = 0
 
