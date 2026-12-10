@@ -1,136 +1,114 @@
 # Architecture
 
-How the limiter is put together, and why each piece is where it is.
+How `rate_limiter.py` works, and why each piece is where it is.
 
-## Goal
+## Shape
 
-One in-memory limiter in front of a multi-tenant LLM gateway. Every request
-carries a client and a resource; the limiter answers accept or refuse, says how
-much capacity is left, and estimates how long until the refused request would
-fit. It has to stay correct when many threads call it at once.
+One class, `RateLimiter`, chosen once with a strategy name:
 
-## Module map
+```python
+limiter = RateLimiter(strategy="policy_a")   # or "policy_b"
+```
 
-| Module | Holds |
-| --- | --- |
-| `ratelimiter/clock.py` | `Clock` protocol, `SystemClock`, `ManualClock` |
-| `ratelimiter/config.py` | `Strategy` enum and `LimiterConfig` |
-| `ratelimiter/decision.py` | `Decision`, the value returned per request |
-| `ratelimiter/strategies.py` | `SlidingWindow` and `TokenBucket` |
-| `ratelimiter/stats.py` | `LimiterStats` counters and `StatsSnapshot` |
-| `ratelimiter/limiter.py` | `RateLimiter`: keys, locks, stats, public API |
+`check()` is the only request path. It takes the key (`client_id`, `endpoint`)
+and the policy parameters for that call (`limit` and `window_ms` for policy A,
+`capacity` and `refill_rate` for policy B), and returns a three-tuple:
+`(allowed, remaining, reset_after_ms)`.
 
-The split matters: the strategies are single-key objects that know nothing
-about locking, threading or statistics. That makes each algorithm small enough
-to test directly, and it means adding a third strategy is one class with a
-`check(now, cost)` method plus a branch in `RateLimiter._new_state`.
+The parameters arrive per call rather than at construction because the starter
+interface is shaped that way: the server passes the same values on every
+request, and a test can pass different ones per key.
 
-## The two strategies
+## State
 
-### Sliding window
+`self._state` maps `(client_id, endpoint)` to whatever that policy needs:
 
-State is a log of accepted requests: `(timestamp, cost)` per entry, plus a
-running total of the capacity still inside the window.
+| Policy | Value stored | Meaning |
+| --- | --- | --- |
+| `policy_a` | `list[int]` | timestamps in ms of the accepted requests still inside the window |
+| `policy_b` | `tuple[float, int]` | `(tokens, last_refill_ms)` |
 
-On each request:
+A key is created on first use and never removed, which is what `active_keys`
+counts. Nothing is shared between keys, so client isolation and endpoint
+isolation fall out of the key shape rather than out of extra checks.
 
-1. Drop every entry whose timestamp is at or before `now - window_seconds`.
-2. If `used + cost <= limit`, accept and append `(now, cost)`.
-3. Otherwise refuse. The recovery time is the moment the oldest entries have
-   aged out far enough to make room: walk the log from the oldest end,
-   accumulate cost until the shortfall is covered, and take that entry's
-   expiry time.
+## Policy A: sliding window
 
-Because the window is a real log rather than fixed buckets, a burst at the end
-of one minute cannot slip through next to a burst at the start of the next. The
-cost is memory: up to `limit` entries per key, and each accepted request is one
-tuple.
+On every request:
 
-### Token bucket
+1. `now = int(time.time() * 1000)`.
+2. Drop entries with `timestamp <= now - window_ms`.
+3. Accept if fewer than `limit` entries remain, and append `now` when accepted.
+4. `remaining = max(0, limit - len(window))`.
+5. `reset_after_ms = window[0] + window_ms - now` if the window is non-empty,
+   else `0`.
 
-State is a token count and the time of the last refill.
+Step 5 is the part worth reading twice: it is the time until the **oldest
+entry still in the window** leaves it, and it is reported whether the request
+was accepted or rejected. After an accepted request the oldest entry is usually
+the newest one, so an accepted request can report the full window. After a
+rejection the oldest entry is the one whose expiry frees a slot, so the number
+is the actual wait.
 
-On each request:
+Because the window is a log of real timestamps rather than fixed buckets, a
+burst at the end of one window cannot slip through beside a burst at the start
+of the next. The price is memory: up to `limit` entries per key, and `pop(0)`
+on a list is O(n) per expiry.
 
-1. Refill: `tokens = min(limit, tokens + (now - last) * rate)`, where `rate`
-   defaults to `limit / window_seconds`.
-2. If `tokens >= cost`, accept and subtract the cost.
-3. Otherwise refuse. The recovery time is `(cost - tokens) / rate`.
+## Policy B: token bucket
 
-The bucket allows a full burst of `limit` and then refills smoothly, so it
-suits an API where occasional bursts are fine but the long-run average has to
-hold. Memory is constant per key: two numbers, regardless of the limit.
+On every request:
 
-### Same interface, different state
+1. `now = int(time.time() * 1000)`.
+2. On first use the bucket starts full: `tokens = capacity`, `last = now`.
+3. Otherwise refill: `tokens = min(capacity, tokens + elapsed_ms / 1000 *
+   refill_rate)`.
+4. Accept if `tokens >= 1`, and spend one token.
+5. `remaining = int(tokens)` after the decision.
+6. `reset_after_ms` is `0` when the request was accepted. When it was
+   rejected it is `ceil((1 - tokens) / refill_rate * 1000)`: the time until the
+   bucket holds one whole token again. With `refill_rate = 0` it stays `0`,
+   because a bucket that never refills has no recovery time to report.
 
-Both classes expose `check(now, cost) -> Outcome(allowed, remaining,
-retry_after)` and `remaining(now)`. `RateLimiter` picks one at construction from
-`LimiterConfig.strategy` and never branches per request.
-
-## Time
-
-The limiter never calls the clock itself. `RateLimiter` holds a `Clock` and
-passes `clock.now()` into the strategy. In production that is
-`SystemClock` (monotonic, so a wall-clock adjustment cannot hand out free
-capacity). In tests it is `ManualClock`, so a 60-second window takes
-microseconds to test and the results are exact instead of flaky.
+Refill happens on read, so an idle key costs nothing until it is used again.
+Memory is two numbers per key regardless of `capacity`.
 
 ## Concurrency
 
-Two kinds of lock:
-
-- **Map lock** (`RateLimiter._map_lock`): guards the dictionary of keys. Held
-  only to create a key or to take a snapshot of the dictionary, never during a
-  decision.
-- **Per-key lock** (`_Entry.lock`): guards one key's strategy state and its
-  counters. The whole read-modify-write of a request happens inside it.
-
-So requests for the same `(client, resource)` serialise and see a consistent
-state, while requests for different keys proceed in parallel. There is no
-global lock on the request path, which is what keeps a busy client from
-throttling everyone else's throughput.
-
-The statistics update happens inside the same critical section as the
-decision. That is deliberate: if counters were updated after the lock was
-released, a snapshot taken mid-flight could report a rejection the strategy
-never made, or miss an acceptance.
+`check()` takes one `threading.Lock` around the whole decision and around the
+counter update. That is the simplest model that satisfies the requirement:
+state for a key is never observed mid-update, and `stats()` cannot report a
+rejection the policy never made. The trade-off is throughput: every request
+waits for every other request. A production version would keep a lock per key
+(and a short lock around the map) so different clients do not serialise, but
+the starter interface makes one instance serve all keys and the project's
+traffic is small enough that a single lock is the right call here.
 
 ## Statistics
 
-Each key keeps four counters: accepted and rejected requests, and the capacity
-accepted and rejected. `RateLimiter.stats()` aggregates over an optional client
-filter and an optional resource filter by walking the matching keys and taking
-each key's lock briefly, one at a time. `reset()` removes keys entirely, so
-their counters go with them.
+Two counters, `total_allowed` and `total_rejected`, incremented inside the same
+critical section as the decision, plus `active_keys = len(self._state)` and the
+strategy name. `stats()` takes the lock before reading them.
 
-## Recovery time
+## The gateway
 
-`Decision.retry_after` is in seconds:
-
-- `0.0` when the request was accepted.
-- The computed wait when it was refused and waiting helps.
-- `math.inf` when the cost exceeds the whole limit or bucket capacity, because
-  no amount of waiting makes a request that big fit.
-
-`retry_after_ms` is provided for clients that want an integer to put in a
-`Retry-After` header.
+`server.py` builds one `RateLimiter` at import time from the `STRATEGY`
+environment variable, and calls `check()` from two routes, `/v1/chat` and
+`/v1/complete`, using the request path as the endpoint and the `X-Client-ID`
+header as the client. A refusal becomes `429`; every response carries the
+remaining capacity, the reset time and the active policy as headers. `GET
+/stats` returns the statistics dictionary as JSON.
 
 ## Limits of this design
 
 - **Single process.** State lives in memory, so two gateway processes each have
   their own budget. A shared deployment would need the same interface over
-  Redis or similar; the strategy classes are the part that would move.
-- **No eviction of idle keys.** Keys accumulate for every client and resource
-  pair seen. `reset()` is manual. A long-lived gateway would add an idle
-  sweeper.
-- **Cost is caller-declared.** The limiter trusts the cost it is given; it does
-  not know that a 4000-token completion is four times a 1000-token one unless
-  the caller says so.
-
-## Testing
-
-`tests/` covers each strategy's accept/refuse boundary, time-based recovery,
-partial recovery with fractional refill, oversized requests, key isolation,
-counter accuracy and concurrent access from many threads. The concurrency
-tests freeze the clock and assert that the number of accepted requests is
-exactly the limit no matter how the threads interleave.
+  Redis or similar.
+- **Wall clock.** `time.time()` can jump if the host clock is adjusted, which
+  would let entries expire early or late. `time.monotonic()` would avoid that,
+  at the cost of timestamps that no longer mean anything to a client.
+- **No key eviction.** Keys accumulate for every client and endpoint pair ever
+  seen. A long-lived gateway would add an idle sweeper.
+- **`reset_after_ms` has no "never" value.** Both policies use `0` for "no
+  recovery time to report", which covers the accepted case, the empty window
+  and the `refill_rate = 0` case.

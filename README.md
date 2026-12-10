@@ -41,8 +41,6 @@ Read as separate requirements, each one still in the page's own words:
 | 5 | Accurate statistics | "maintain accurate statistics" |
 | 6 | Correct under concurrent access | "remain correct under concurrent access" |
 
-Nothing else is specified on the page. The method names, signatures and the exact shape of the returned decision come from the starter interface in the LeetCode editor, not from the description.
-
 ## What the problem tests
 
 The page's own list:
@@ -67,80 +65,61 @@ Also implied by the requirements, though not listed as edge cases: a client that
 
 ## What's built
 
-A Python package that implements all six requirements, not a sketch of them.
+`rate_limiter.py` implements the starter interface the LeetCode project editor gives you: `RateLimiter(strategy)` with `check(client_id, endpoint, limit, window_ms, capacity, refill_rate)` returning `(allowed, remaining, reset_after_ms)`, plus `stats()`.
 
-- **Two strategies behind one interface.** `SlidingWindow` keeps a timestamped log per key and expires entries as they age out. `TokenBucket` keeps a token count and a last-refill time and refills continuously. `RateLimiter` picks one from config and never branches per request.
-- **Per `(client, resource)` state.** Every key gets its own strategy state and its own counters, so one client's traffic cannot move another's numbers and two resources of one client never share a budget.
-- **One decision type.** `Decision` carries accepted/refused, remaining capacity and the estimated recovery time in seconds (`retry_after`), plus a `retry_after_ms` helper for a `Retry-After` header.
-- **Real locking.** A short lock around the key map, one lock per key, and the decision and its statistics update inside the same critical section. Different keys never block each other.
-- **Statistics.** Accepted and rejected requests and capacity, per key and aggregated with optional client and resource filters, plus `rejection_rate`.
-- **Injectable clock.** The algorithms never read the system clock, so tests move time forward instantly instead of sleeping.
+- **Policy A (sliding window).** Keeps a timestamp log per `(client_id, endpoint)`. On each request it drops entries older than `window_ms`, accepts while the log holds fewer than `limit` entries, and reports the capacity left. `reset_after_ms` is the time until the oldest entry still in the window leaves it, whether the request was accepted or not.
+- **Policy B (token bucket).** Keeps a token count and a last-refill timestamp per key. Tokens grow with elapsed time at `refill_rate` per second up to `capacity`, and an accepted request spends one. `reset_after_ms` is `0` when the request was accepted, and the time until the bucket holds one whole token when it was rejected.
+- **Per-key state.** Every `(client_id, endpoint)` pair has its own state, so one client's traffic cannot move another client's numbers, and two endpoints of one client never share a budget.
+- **Thread safety.** One lock around the decision and the statistics update, so concurrent requests see a consistent state and the counters always match the decisions.
+- **Statistics.** `stats()` reports the active policy, total allowed, total rejected and the number of keys being tracked.
+- **The gateway around it.** `server.py` exposes `POST /v1/chat`, `POST /v1/complete` and `GET /stats`, returns `429` when a request is refused, and puts `X-RateLimit-Remaining`, `X-RateLimit-Reset-Ms` and `X-RateLimit-Policy` on every response.
+
+`server.py`, `test_client.py` and `test_rate_limiter.py` are the project's own harness files, unmodified.
 
 ## Project layout
 
 ```
-ratelimiter/
-  clock.py        Clock protocol, SystemClock, ManualClock
-  config.py       Strategy enum, LimiterConfig
-  decision.py     Decision returned per request
-  strategies.py   SlidingWindow and TokenBucket
-  stats.py        Counters and immutable snapshots
-  limiter.py      RateLimiter: keys, locks, stats, public API
-tests/            unit, isolation, statistics and concurrency tests
-examples/         gateway simulation under load
-docs/             architecture notes and API reference
+rate_limiter.py       the limiter: policy_a (sliding window) and policy_b (token bucket)
+server.py             the aiohttp gateway, unmodified
+test_rate_limiter.py  public unit tests, unmodified
+test_client.py        end-to-end smoke test against the server, unmodified
+requirements.txt      aiohttp, httpx
+docs/                 design notes and API reference
 ```
 
 ## Setup
 
-Requires Python 3.10 or newer. No runtime dependencies.
+```bash
+pip install -r requirements.txt
+```
+
+Run the public unit tests (no server needed):
 
 ```bash
-# with uv
-uv run pytest
-
-# or with plain Python
-python -m pytest
+python -m unittest test_rate_limiter -v
 ```
 
-Run the gateway simulation:
+Run the gateway and the smoke test against it, once per policy:
 
 ```bash
-python -m examples.gateway_demo
+STRATEGY=policy_a python server.py          # in one terminal
+python test_client.py                        # in another
+
+STRATEGY=policy_b python server.py
+python test_client.py
 ```
 
-Use it:
-
-```python
-from ratelimiter import LimiterConfig, RateLimiter, Strategy
-
-limiter = RateLimiter(
-    LimiterConfig(strategy=Strategy.TOKEN_BUCKET, limit=60, window_seconds=60)
-)
-
-decision = limiter.check("acme", "chat-completions", cost=1)
-if not decision:
-    print(f"retry in {decision.retry_after:.2f}s, {decision.remaining} left")
-```
+`test_client.py` expects a fresh server, so restart it between runs.
 
 ## Results
 
-- `python -m pytest`: **33 tests pass**, covering the accept/refuse boundary of
-  both strategies, time-based recovery, partial recovery, oversized requests,
-  key isolation, counter accuracy and concurrent access.
-- `python -m examples.gateway_demo`: 4 clients × 2 resources × 30 requests with
-  a limit of 10 per 60s gives 64 accepted and 56 rejected out of 120 for both
-  strategies. The difference shows in the recovery estimate: the sliding window
-  reports the full 60s wait, the token bucket reports 6s because it refills
-  continuously.
-- The concurrency tests freeze the clock, fire 1000 requests at one key from 40
-  threads, and assert the accepted count is exactly the limit.
+- `python -m unittest test_rate_limiter -v`: **all 6 public tests pass** — exact limit then reject, initial burst then reject, client isolation, endpoint isolation, and the statistics for both policies.
+- `test_client.py` against a live server: **ALL TESTS PASSED** for `policy_a` and for `policy_b`. The policy_a run checks the burst limit, client and endpoint isolation, recovery after the window passes, and the final stats (`total_allowed` 8, `total_rejected` 1, `active_keys` 3). The policy_b run checks the burst limit, isolation, refill after waiting, and the final stats (`total_allowed` 9, `total_rejected` 2, `active_keys` 3).
 
 ## Docs
 
-- [Architecture](docs/architecture.md) — the strategies, the locking model, how
-  recovery time is computed, and the limits of the design.
-- [API reference](docs/api.md) — every public class and method.
+- [Architecture](docs/architecture.md) — the two policies, the return contract, the locking model, and the limits of this design.
+- [API reference](docs/api.md) — `RateLimiter`, its methods, and the HTTP endpoints.
 
 ## Contributing
 

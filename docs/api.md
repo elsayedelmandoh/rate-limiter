@@ -1,96 +1,92 @@
 # API reference
 
-Everything importable from `ratelimiter`.
-
 ## `RateLimiter`
 
 ```python
-RateLimiter(config: LimiterConfig, clock: Clock | None = None)
+RateLimiter(strategy: str = "policy_a")
 ```
 
-One instance holds the state for every client and resource it has seen. Pass a
-`clock` only in tests; the default is `SystemClock`.
+`strategy` must be `"policy_a"` or `"policy_b"`; anything else raises
+`ValueError`.
 
-### `check(client, resource, cost=1) -> Decision`
-
-Decides one request and records it. `cost` is the capacity the request
-consumes: 1 for a plain call, more for an expensive one. Raises `ValueError`
-for an empty `client` or `resource`, or a `cost` that is not a positive
-integer.
+### `check(client_id, endpoint, limit, window_ms, capacity, refill_rate)`
 
 ```python
-decision = limiter.check("acme", "chat-completions", cost=1)
-if not decision:
-    return 429, {"retry_after": decision.retry_after}
+allowed, remaining, reset_after_ms = limiter.check(
+    client_id="alice",
+    endpoint="/v1/chat",
+    limit=5,
+    window_ms=10_000,
+    capacity=5,
+    refill_rate=0.5,
+)
 ```
 
-### `allow(client, resource, cost=1) -> bool`
+Runs the configured policy for the `(client_id, endpoint)` key and returns
+`(allowed: bool, remaining: int, reset_after_ms: int)`.
 
-The same thing when only the yes/no matters.
+| Parameter | Used by | Meaning |
+| --- | --- | --- |
+| `client_id` | both | first half of the key |
+| `endpoint` | both | second half of the key |
+| `limit` | policy A | most requests allowed inside the window |
+| `window_ms` | policy A | window length in milliseconds |
+| `capacity` | policy B | maximum tokens the bucket can hold |
+| `refill_rate` | policy B | tokens added per second |
 
-### `remaining(client, resource) -> int`
+The parameters the active policy does not use are ignored, so the same call
+shape works for both.
 
-Capacity left for a key, without consuming any of it.
+`remaining` is the capacity left after this decision. `reset_after_ms` is an
+`int`:
 
-### `stats(client=None, resource=None) -> StatsSnapshot`
+- policy A: time until the oldest entry in the window leaves it, reported
+  whether the request was accepted or rejected, and `0` when the window is
+  empty.
+- policy B: `0` when the request was accepted, otherwise the time until the
+  bucket holds one whole token again.
 
-Totals for one key, one client, one resource, or everything. Both filters are
-optional and combine.
+### `policy_a_limit(client_id, endpoint, limit, window_ms)`
 
-### `reset(client=None, resource=None) -> int`
+The sliding-window decision on its own, with the same return tuple. `check()`
+calls it for you; it is public because the starter interface declares it.
 
-Forgets the state of the matching keys and returns how many were removed.
-Statistics go with the state.
+### `policy_b_limit(client_id, endpoint, capacity, refill_rate)`
 
-### `keys() -> list[tuple[str, str]]`
+The token-bucket decision on its own, with the same return tuple.
 
-Every `(client, resource)` pair currently tracked.
-
-### `config -> LimiterConfig`
-
-The configuration the limiter was built with.
-
-## `LimiterConfig`
+### `stats() -> dict`
 
 ```python
-LimiterConfig(strategy=Strategy.SLIDING_WINDOW, limit=10, window_seconds=60.0, refill_rate=None)
+{"strategy": "policy_a", "total_allowed": 3, "total_rejected": 1, "active_keys": 2}
 ```
 
-| Field | Meaning |
-| --- | --- |
-| `strategy` | `Strategy.SLIDING_WINDOW` or `Strategy.TOKEN_BUCKET` |
-| `limit` | Requests per window (sliding window) or bucket capacity (token bucket) |
-| `window_seconds` | Window length, and the basis for the default refill rate |
-| `refill_rate` | Tokens per second for the token bucket; defaults to `limit / window_seconds` |
+`active_keys` is the number of `(client_id, endpoint)` pairs the limiter has
+state for.
 
-Invalid values raise `ValueError` at construction, not at the first request.
+## The gateway
 
-## `Decision`
+`server.py` reads `STRATEGY` (`policy_a` or `policy_b`, default `policy_a`)
+and serves:
 
-Frozen dataclass returned by `check`. Truthy when the request was accepted.
+| Route | Method | Behaviour |
+| --- | --- | --- |
+| `/v1/chat` | POST | rate-limited completion; `200` with a JSON reply, or `429` |
+| `/v1/complete` | POST | the same, as a second endpoint with its own budget |
+| `/stats` | GET | the `stats()` dictionary |
 
-| Field | Meaning |
-| --- | --- |
-| `allowed` | Whether the request was accepted |
-| `client`, `resource` | The key the decision belongs to |
-| `strategy` | Which strategy produced it (`"sliding_window"` / `"token_bucket"`) |
-| `cost` | What the request asked for |
-| `limit` | The configured limit |
-| `remaining` | Capacity left after the decision |
-| `retry_after` | Seconds until the same request would fit; `0.0` when allowed, `math.inf` when it can never fit |
+Every rate-limited response carries `X-RateLimit-Remaining`,
+`X-RateLimit-Reset-Ms` and `X-RateLimit-Policy`. The client is taken from the
+`X-Client-ID` header, defaulting to `anonymous`. The server uses a limit of 5
+per 10 seconds for policy A, and a capacity of 5 refilling at 0.5 tokens per
+second for policy B.
 
-`retry_after_ms` is the same value in milliseconds. `as_dict()` returns a plain
-mapping for an API response.
+## Tests
 
-## `StatsSnapshot`
+`test_rate_limiter.py` calls `RateLimiter` directly and needs no server:
+`python -m unittest test_rate_limiter -v`.
 
-Frozen dataclass with `accepted_requests`, `rejected_requests`,
-`accepted_cost`, `rejected_cost`, the derived `total_requests` and
-`rejection_rate`, and `as_dict()`.
-
-## Clocks
-
-`Clock` is a protocol with one method, `now() -> float`. `SystemClock` uses
-`time.monotonic()`. `ManualClock(start=0.0)` is moved by hand with
-`advance(seconds)` and `set(seconds)`; both raise `ValueError` on a negative
-value.
+`test_client.py` drives a running server over HTTP with `httpx`, checks the
+burst limit, client and endpoint isolation, recovery after waiting, and the
+final statistics, and prints `ALL TESTS PASSED`. It expects a fresh server,
+because it asserts on counters that start at zero.
