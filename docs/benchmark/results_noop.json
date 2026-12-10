@@ -1,0 +1,58 @@
+{
+  "1": {
+    "threads": 1,
+    "throughput_ops_s": 4769832.624005381,
+    "p50_us": 0.07,
+    "p95_us": 0.08,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.21
+  },
+  "2": {
+    "threads": 2,
+    "throughput_ops_s": 4574666.662841434,
+    "p50_us": 0.07,
+    "p95_us": 0.09,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.22
+  },
+  "4": {
+    "threads": 4,
+    "throughput_ops_s": 4840256.20379177,
+    "p50_us": 0.07,
+    "p95_us": 0.09,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.22
+  },
+  "8": {
+    "threads": 8,
+    "throughput_ops_s": 4770425.0818608,
+    "p50_us": 0.07,
+    "p95_us": 0.08,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.22
+  },
+  "16": {
+    "threads": 16,
+    "throughput_ops_s": 4807423.265925905,
+    "p50_us": 0.07,
+    "p95_us": 0.08,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.22
+  },
+  "32": {
+    "threads": 32,
+    "throughput_ops_s": 4774514.915354727,
+    "p50_us": 0.07,
+    "p95_us": 0.08,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.21
+  },
+  "64": {
+    "threads": 64,
+    "throughput_ops_s": 4704169.37503414,
+    "p50_us": 0.07,
+    "p95_us": 0.09,
+    "gap_p50_us": 0.19,
+    "gap_p95_us": 0.21
+  }
+}

@@ -14,6 +14,7 @@
 - [Project layout](#project-layout)
 - [Setup](#setup)
 - [Results](#results)
+- [Benchmark](#benchmark)
 - [Docs](#docs)
 - [Contributing](#contributing)
 - [Author](#author)
@@ -85,6 +86,8 @@ test_rate_limiter.py  public unit tests, unmodified
 test_client.py        end-to-end smoke test against the server, unmodified
 requirements.txt      aiohttp, httpx
 docs/                 design notes and API reference
+docs/benchmark/       benchmark harness, empty-function control, raw results
+docs/benchmark.png    throughput and p95 latency against thread count
 ```
 
 ## Setup
@@ -115,6 +118,40 @@ python test_client.py
 
 - `python -m unittest test_rate_limiter -v`: **all 6 public tests pass** — exact limit then reject, initial burst then reject, client isolation, endpoint isolation, and the statistics for both policies.
 - `test_client.py` against a live server: **ALL TESTS PASSED** for `policy_a` and for `policy_b`. The policy_a run checks the burst limit, client and endpoint isolation, recovery after the window passes, and the final stats (`total_allowed` 8, `total_rejected` 1, `active_keys` 3). The policy_b run checks the burst limit, isolation, refill after waiting, and the final stats (`total_allowed` 9, `total_rejected` 2, `active_keys` 3).
+
+## Benchmark
+
+A concurrency benchmark of the limiter, run against `main` at commit `5616062`. Chart: [`docs/benchmark.png`](docs/benchmark.png). Harness and raw results: [`docs/benchmark/`](docs/benchmark/).
+
+**What was measured.** One shared `RateLimiter(strategy="policy_b")` instance, with every thread calling `check()` in a tight loop on the same `client_id` and `endpoint`. Thread counts: 1, 2, 4, 8, 16, 32, 64. Each point is the median of 5 runs of 2 seconds, after a warm-up pass. Policy B runs with `capacity=1e6` and `refill_rate=1e6` tokens per second, high enough that it never throttles, so every request in these runs is accepted and the numbers measure the cost of the limiter itself rather than the policy refusing requests. Rejections are counted per point and reported in the table.
+
+Latency is recorded two ways. **In check** is `perf_counter_ns()` around the call. **Between completions** is the gap from a thread's previous completion to this one, which includes the time a thread spends waiting to be scheduled, so it is the honest tail number: a thread waiting on the scheduler is not inside its own timed region.
+
+| Threads | Throughput (ops/s) | p50 in check (us) | p95 in check (us) | p95 between completions (us) | Rejected |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 1,135,553 | 0.70 | 0.74 | 0.90 | 0 |
+| 2 | 1,110,761 | 0.71 | 0.74 | 0.93 | 0 |
+| 4 | 1,012,781 | 0.79 | 0.83 | 1.01 | 0 |
+| 8 | 997,992 | 0.79 | 0.84 | 1.11 | 0 |
+| 16 | 972,695 | 0.80 | 0.87 | 1.14 | 0 |
+| 32 | 933,709 | 0.81 | 1.11 | 1.26 | 0 |
+| 64 | 891,483 | 0.80 | 1.15 | 1.31 | 0 |
+
+**Reading it.** Throughput peaks at one thread, at about 1.14M calls per second, and falls to about 0.89M at 64 threads, roughly 21% lower. No thread count beats a single thread, and p95 roughly doubles: 0.74 us to 1.15 us in check, 0.90 us to 1.31 us between completions. The cause is the design. `check()` takes one lock on every call, so decisions are made one at a time, and extra threads add lock handoff and scheduling cost without adding throughput. The single lock is what keeps the counters exact; this is what it costs.
+
+**The limitation, stated plainly.** The benchmark container has 1 vCPU. Python threads cannot run in parallel on it, so GIL serialization and lock serialization are stacked and this run cannot separate them. Absolute numbers are indicative of that machine only. What transfers is the shape of the curve. As a control, the same harness calling an empty function instead of `check()` (`docs/benchmark/bench_noop.py`) held 4.7M ops/s flat from 1 to 64 threads, which is what makes the decline attributable to the limiter rather than to threading overhead.
+
+Policy A (sliding window) was checked at 1, 8 and 64 threads and shows the same shape, 1.21M, 1.05M and 0.95M ops/s, but with `limit=5000` per second almost every request in that run is a rejection, so that curve is mostly the reject path. Its raw run is `docs/benchmark/results_a.json`.
+
+**Rerunning it.** From the repository root:
+
+```bash
+python3 docs/benchmark/bench_rate_limiter.py    # writes docs/benchmark/results_b.json
+python3 docs/benchmark/bench_noop.py            # writes docs/benchmark/results_noop.json
+python3 docs/benchmark/make_chart.py            # writes docs/benchmark.png, needs matplotlib
+```
+
+The benchmark imports `rate_limiter` from the repository root.
 
 ## Docs
 

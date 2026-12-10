@@ -1,0 +1,225 @@
+{
+  "meta": {
+    "repo": "https://github.com/elsayedelmandoh/rate-limiter",
+    "commit": "5616062",
+    "python": "3.10.12",
+    "platform": "Linux-7.3.4-x86_64-with-glibc2.35",
+    "cpu_model": "AMD EPYC 9655 96-Core Processor",
+    "cpu_count_os": 1,
+    "cpu_count_available": 1,
+    "duration_s": 1.5,
+    "runs": 3,
+    "timer_overhead_ns": 30,
+    "policy_b_cfg": {
+      "capacity": 1000000,
+      "refill_rate": 1000000.0
+    },
+    "policy_a_cfg": {
+      "limit": 5000,
+      "window_ms": 1000
+    },
+    "key": {
+      "client_id": "client-1",
+      "endpoint": "/v1/completions"
+    },
+    "shared_instance": true,
+    "started_at": "2026-12-10T03:26:30+0200"
+  },
+  "series": {
+    "policy_b": [],
+    "policy_a": [
+      {
+        "threads": 1,
+        "throughput_ops_s": 1206848.759785919,
+        "p50_us": 0.64,
+        "p95_us": 0.67,
+        "p99_us": 0.69,
+        "gap_p50_us": 0.78,
+        "gap_p95_us": 0.84,
+        "gap_p99_us": 0.99,
+        "gap_p95_min": 0.83,
+        "gap_p95_max": 0.84,
+        "allowed": 10000,
+        "rejected": 1800400,
+        "throughput_min": 1201885.2596471563,
+        "throughput_max": 1220626.9697326394,
+        "p95_min": 0.67,
+        "p95_max": 0.67,
+        "runs": [
+          {
+            "threads": 1,
+            "throughput_ops_s": 1220626.9697326394,
+            "p50_us": 0.64,
+            "p95_us": 0.67,
+            "p99_us": 0.69,
+            "gap_p50_us": 0.78,
+            "gap_p95_us": 0.83,
+            "gap_p99_us": 0.99,
+            "allowed": 10000,
+            "rejected": 1821328,
+            "samples": 1831328,
+            "elapsed_s": 1.500317497000026
+          },
+          {
+            "threads": 1,
+            "throughput_ops_s": 1201885.2596471563,
+            "p50_us": 0.64,
+            "p95_us": 0.67,
+            "p99_us": 0.69,
+            "gap_p50_us": 0.78,
+            "gap_p95_us": 0.84,
+            "gap_p99_us": 0.99,
+            "allowed": 10000,
+            "rejected": 1792944,
+            "samples": 1802944,
+            "elapsed_s": 1.500096606999989
+          },
+          {
+            "threads": 1,
+            "throughput_ops_s": 1206848.759785919,
+            "p50_us": 0.64,
+            "p95_us": 0.67,
+            "p99_us": 0.7,
+            "gap_p50_us": 0.78,
+            "gap_p95_us": 0.84,
+            "gap_p99_us": 0.99,
+            "allowed": 10000,
+            "rejected": 1800400,
+            "samples": 1810400,
+            "elapsed_s": 1.5001051170000324
+          }
+        ],
+        "counters_consistent": true,
+        "active_keys": 1
+      },
+      {
+        "threads": 8,
+        "throughput_ops_s": 1049479.1967858158,
+        "p50_us": 0.74,
+        "p95_us": 0.78,
+        "p99_us": 1.04,
+        "gap_p50_us": 0.9,
+        "gap_p95_us": 1.02,
+        "gap_p99_us": 1.22,
+        "gap_p95_min": 1.01,
+        "gap_p95_max": 1.02,
+        "allowed": 10000,
+        "rejected": 1569424,
+        "throughput_min": 1045157.8497332396,
+        "throughput_max": 1054712.02175321,
+        "p95_min": 0.77,
+        "p95_max": 0.79,
+        "runs": [
+          {
+            "threads": 8,
+            "throughput_ops_s": 1049479.1967858158,
+            "p50_us": 0.73,
+            "p95_us": 0.77,
+            "p99_us": 1.04,
+            "gap_p50_us": 0.89,
+            "gap_p95_us": 1.02,
+            "gap_p99_us": 1.22,
+            "allowed": 10000,
+            "rejected": 1569424,
+            "samples": 1579424,
+            "elapsed_s": 1.5049597980000158
+          },
+          {
+            "threads": 8,
+            "throughput_ops_s": 1054712.02175321,
+            "p50_us": 0.74,
+            "p95_us": 0.78,
+            "p99_us": 1.04,
+            "gap_p50_us": 0.9,
+            "gap_p95_us": 1.01,
+            "gap_p99_us": 1.21,
+            "allowed": 10000,
+            "rejected": 1572464,
+            "samples": 1582464,
+            "elapsed_s": 1.5003754269999945
+          },
+          {
+            "threads": 8,
+            "throughput_ops_s": 1045157.8497332396,
+            "p50_us": 0.75,
+            "p95_us": 0.79,
+            "p99_us": 1.05,
+            "gap_p50_us": 0.9,
+            "gap_p95_us": 1.02,
+            "gap_p99_us": 1.23,
+            "allowed": 10000,
+            "rejected": 1561968,
+            "samples": 1571968,
+            "elapsed_s": 1.504048408000017
+          }
+        ],
+        "counters_consistent": true,
+        "active_keys": 1
+      },
+      {
+        "threads": 64,
+        "throughput_ops_s": 949244.7665091266,
+        "p50_us": 0.74,
+        "p95_us": 1.08,
+        "p99_us": 1.16,
+        "gap_p50_us": 0.89,
+        "gap_p95_us": 1.25,
+        "gap_p99_us": 1.51,
+        "gap_p95_min": 1.24,
+        "gap_p95_max": 1.26,
+        "allowed": 10000,
+        "rejected": 1421488,
+        "throughput_min": 941189.2452814302,
+        "throughput_max": 961423.9277039213,
+        "p95_min": 1.08,
+        "p95_max": 1.1,
+        "runs": [
+          {
+            "threads": 64,
+            "throughput_ops_s": 961423.9277039213,
+            "p50_us": 0.74,
+            "p95_us": 1.08,
+            "p99_us": 1.16,
+            "gap_p50_us": 0.89,
+            "gap_p95_us": 1.24,
+            "gap_p99_us": 1.49,
+            "allowed": 10000,
+            "rejected": 1445520,
+            "samples": 1455520,
+            "elapsed_s": 1.5139211310000178
+          },
+          {
+            "threads": 64,
+            "throughput_ops_s": 941189.2452814302,
+            "p50_us": 0.75,
+            "p95_us": 1.1,
+            "p99_us": 1.18,
+            "gap_p50_us": 0.9,
+            "gap_p95_us": 1.26,
+            "gap_p99_us": 1.53,
+            "allowed": 10000,
+            "rejected": 1410128,
+            "samples": 1420128,
+            "elapsed_s": 1.508865520000029
+          },
+          {
+            "threads": 64,
+            "throughput_ops_s": 949244.7665091266,
+            "p50_us": 0.74,
+            "p95_us": 1.08,
+            "p99_us": 1.16,
+            "gap_p50_us": 0.89,
+            "gap_p95_us": 1.25,
+            "gap_p99_us": 1.51,
+            "allowed": 10000,
+            "rejected": 1421488,
+            "samples": 1431488,
+            "elapsed_s": 1.508028330000002
+          }
+        ],
+        "counters_consistent": true,
+        "active_keys": 1
+      }
+    ]
+  }
+}
