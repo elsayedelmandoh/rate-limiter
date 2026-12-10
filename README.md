@@ -10,8 +10,11 @@
 - [What the page asks for](#what-the-page-asks-for)
 - [What the problem tests](#what-the-problem-tests)
 - [Edge cases the page calls out](#edge-cases-the-page-calls-out)
-- [Plan](#plan)
+- [What's built](#whats-built)
+- [Project layout](#project-layout)
 - [Setup](#setup)
+- [Results](#results)
+- [Docs](#docs)
 - [Contributing](#contributing)
 - [Author](#author)
 
@@ -62,23 +65,82 @@ The page names these explicitly, in the tests list:
 
 Also implied by the requirements, though not listed as edge cases: a client that has never been seen before (fresh state), and two resources under the same client that must not share a budget.
 
-## Plan
+## What's built
 
-A way to approach it, in order. This part is a plan, not page requirements.
+A Python package that implements all six requirements, not a sketch of them.
 
-1. **Pick the interface first.** One entry point per request: client, resource, and how much capacity it asks for. It returns accepted/refused, remaining capacity, and the estimated recovery time. Get this stable before writing either algorithm, so both strategies are interchangeable behind it.
-2. **Sliding Window.** Keep a timestamp log per key. On each request drop entries older than the window, then accept if the count plus the cost fits under the limit. Remaining capacity is the limit minus what is in the window. Recovery time is how long until enough of the oldest entries expire.
-3. **Token Bucket.** Keep a token count and the last refill time per key. Refill on read: tokens grow with elapsed time up to the capacity. Accept if enough tokens exist for the cost. Recovery time is how long until the bucket holds enough tokens again.
-4. **Separate the two strategies cleanly.** Same interface, different internal state. Strategy chosen by config, not by branching inside the request path.
-5. **Inject the clock.** Pass time in (or a clock object) instead of reading the system clock inside the algorithm, so tests advance time instantly instead of sleeping.
-6. **Locking.** One lock per key, or a lock around the state map plus per-key state, so concurrent requests for the same client and resource serialise but different keys do not block each other. Do the whole read-modify-write inside the lock, including the statistics update, so the numbers stay consistent with the decisions.
-7. **Statistics.** Counters for accepted and refused requests, kept per client and per resource. Update them in the same critical section as the decision.
-8. **Test it under threads.** Hammer one key from many threads and assert the accepted count never exceeds the limit. Then hammer many keys and assert one client's traffic never moves another client's numbers.
-9. **Test time.** Fill a bucket, advance the clock past the refill interval, and check both the new decision and the reported recovery time.
+- **Two strategies behind one interface.** `SlidingWindow` keeps a timestamped log per key and expires entries as they age out. `TokenBucket` keeps a token count and a last-refill time and refills continuously. `RateLimiter` picks one from config and never branches per request.
+- **Per `(client, resource)` state.** Every key gets its own strategy state and its own counters, so one client's traffic cannot move another's numbers and two resources of one client never share a budget.
+- **One decision type.** `Decision` carries accepted/refused, remaining capacity and the estimated recovery time in seconds (`retry_after`), plus a `retry_after_ms` helper for a `Retry-After` header.
+- **Real locking.** A short lock around the key map, one lock per key, and the decision and its statistics update inside the same critical section. Different keys never block each other.
+- **Statistics.** Accepted and rejected requests and capacity, per key and aggregated with optional client and resource filters, plus `rejection_rate`.
+- **Injectable clock.** The algorithms never read the system clock, so tests move time forward instantly instead of sleeping.
+
+## Project layout
+
+```
+ratelimiter/
+  clock.py        Clock protocol, SystemClock, ManualClock
+  config.py       Strategy enum, LimiterConfig
+  decision.py     Decision returned per request
+  strategies.py   SlidingWindow and TokenBucket
+  stats.py        Counters and immutable snapshots
+  limiter.py      RateLimiter: keys, locks, stats, public API
+tests/            unit, isolation, statistics and concurrency tests
+examples/         gateway simulation under load
+docs/             architecture notes and API reference
+```
 
 ## Setup
 
-This repo starts as the brief plus a place for the solution. The starting files and the exact interface live in the LeetCode editor behind **Practice** on the project page, in whichever language you select there. Once a solution is in place, put the run and test commands in this section.
+Requires Python 3.10 or newer. No runtime dependencies.
+
+```bash
+# with uv
+uv run pytest
+
+# or with plain Python
+python -m pytest
+```
+
+Run the gateway simulation:
+
+```bash
+python -m examples.gateway_demo
+```
+
+Use it:
+
+```python
+from ratelimiter import LimiterConfig, RateLimiter, Strategy
+
+limiter = RateLimiter(
+    LimiterConfig(strategy=Strategy.TOKEN_BUCKET, limit=60, window_seconds=60)
+)
+
+decision = limiter.check("acme", "chat-completions", cost=1)
+if not decision:
+    print(f"retry in {decision.retry_after:.2f}s, {decision.remaining} left")
+```
+
+## Results
+
+- `python -m pytest`: **33 tests pass**, covering the accept/refuse boundary of
+  both strategies, time-based recovery, partial recovery, oversized requests,
+  key isolation, counter accuracy and concurrent access.
+- `python -m examples.gateway_demo`: 4 clients × 2 resources × 30 requests with
+  a limit of 10 per 60s gives 64 accepted and 56 rejected out of 120 for both
+  strategies. The difference shows in the recovery estimate: the sliding window
+  reports the full 60s wait, the token bucket reports 6s because it refills
+  continuously.
+- The concurrency tests freeze the clock, fire 1000 requests at one key from 40
+  threads, and assert the accepted count is exactly the limit.
+
+## Docs
+
+- [Architecture](docs/architecture.md) — the strategies, the locking model, how
+  recovery time is computed, and the limits of the design.
+- [API reference](docs/api.md) — every public class and method.
 
 ## Contributing
 
