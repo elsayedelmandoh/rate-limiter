@@ -120,6 +120,8 @@ python test_client.py
 - `python -m unittest test_rate_limiter -v`: **all 6 public tests pass** — exact limit then reject, initial burst then reject, client isolation, endpoint isolation, and the statistics for both policies.
 - `test_client.py` against a live server: **ALL TESTS PASSED** for `policy_a` and for `policy_b`. The policy_a run checks the burst limit, client and endpoint isolation, recovery after the window passes, and the final stats (`total_allowed` 8, `total_rejected` 1, `active_keys` 3). The policy_b run checks the burst limit, isolation, refill after waiting, and the final stats (`total_allowed` 9, `total_rejected` 2, `active_keys` 3).
 
+Kaggle notebook: https://www.kaggle.com/code/elsayedelmandoh/rate-limiter-under-load - the project's own test suite, a many-thread concurrency check on one key, and the throughput and latency benchmark for both strategies, run on Kaggle.
+
 ## Benchmark
 
 A concurrency benchmark of the limiter, run against `main` at commit `5616062`. Chart: ![Concurrency benchmark](docs/benchmark.png). Harness and raw results: [`docs/benchmark/`](docs/benchmark/).
