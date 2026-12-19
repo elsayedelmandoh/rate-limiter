@@ -1,7 +1,5 @@
 # Rate Limiter
 
-Weights & Biases: [rate-limiter-under-load](https://forge.coreweave.com/wandb/elsayedelmandoh7/rate-limiter-under-load) - the logged run.
-
 **LeetCode Project:** [Rate Limiter](https://leetcode.com/project/?detail=rate-limiter)
 
 **Difficulty:** Easy · **Time limit:** 45 min · **Topics:** API Design, Backend, Concurrency, Infrastructure, System Design
@@ -123,6 +121,8 @@ python test_client.py
 - `test_client.py` against a live server: **ALL TESTS PASSED** for `policy_a` and for `policy_b`. The policy_a run checks the burst limit, client and endpoint isolation, recovery after the window passes, and the final stats (`total_allowed` 8, `total_rejected` 1, `active_keys` 3). The policy_b run checks the burst limit, isolation, refill after waiting, and the final stats (`total_allowed` 9, `total_rejected` 2, `active_keys` 3).
 
 Kaggle notebook: https://www.kaggle.com/code/elsayedelmandoh/rate-limiter-under-load - the project's own test suite, a many-thread concurrency check on one key, and the throughput and latency benchmark for both strategies, run on Kaggle.
+
+Weights & Biases: [rate-limiter-under-load](https://forge.coreweave.com/wandb/elsayedelmandoh7/rate-limiter-under-load) - the logged run.
 
 ## Benchmark
 
