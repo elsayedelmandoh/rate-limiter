@@ -124,6 +124,8 @@ Kaggle notebook: https://www.kaggle.com/code/elsayedelmandoh/rate-limiter-under-
 
 Weights & Biases: [rate-limiter-under-load](https://forge.coreweave.com/wandb/elsayedelmandoh7/rate-limiter-under-load) - the logged run.
 
+Hugging Face: [rate-limiter-benchmark](https://huggingface.co/datasets/elsayedelmandoh/rate-limiter-benchmark) - the benchmark numbers as a dataset.
+
 ## Benchmark
 
 A concurrency benchmark of the limiter, run against `main` at commit `5616062`. Chart: ![Concurrency benchmark](docs/benchmark.png). Harness and raw results: [`docs/benchmark/`](docs/benchmark/).
